@@ -36,6 +36,7 @@ if sys.stdout and hasattr(sys.stdout, "reconfigure"):
 from multimodal_image_check import run_image_check
 from multimodal_video_check import run_video_check
 from multimodal_document_check import run_document_check
+from scoring_and_decision import reconcile_pipeline_results
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -166,7 +167,8 @@ def run_text_pipeline_direct(
     multimodal_summary_text: str = "",
     image_file: str = "none",
     video_file: str = "none",
-    document_file: str = "none"
+    document_file: str = "none",
+    multimodal_results: dict | None = None,
 ) -> tuple[str | None, dict | None, str | None]:
     """Load and run crew.jsonc directly via CrewAI's Python API, bypassing
     the interactive CLI.
@@ -324,26 +326,39 @@ def run_text_pipeline_direct(
             cleaned = cleaned[4:]
         cleaned = cleaned.strip()
 
+    chosen_report = None
     try:
         parsed = json.loads(cleaned)
         final_report = parsed.get("final_report")
         if final_report:
-            return final_report, raw_pipeline_data, None
+            chosen_report = final_report
     except (json.JSONDecodeError, AttributeError):
         pass
 
     # Fall back to write_full_report draft if quality verifier omitted final_report
-    for task_output in getattr(result, "tasks_output", []):
-        t_name = getattr(task_output, "name", "") or ""
-        t_desc = getattr(task_output, "description", "") or ""
-        if "write_full_report" in t_name or "write_full_report" in t_desc:
-            w_parsed, _ = _parse_task_output(getattr(task_output, "raw", ""))
-            if isinstance(w_parsed, dict) and w_parsed.get("report"):
-                return w_parsed["report"], raw_pipeline_data, None
-            if getattr(task_output, "raw", ""):
-                return getattr(task_output, "raw", ""), raw_pipeline_data, None
+    if chosen_report is None:
+        for task_output in getattr(result, "tasks_output", []):
+            t_name = getattr(task_output, "name", "") or ""
+            t_desc = getattr(task_output, "description", "") or ""
+            if "write_full_report" in t_name or "write_full_report" in t_desc:
+                w_parsed, _ = _parse_task_output(getattr(task_output, "raw", ""))
+                if isinstance(w_parsed, dict) and w_parsed.get("report"):
+                    chosen_report = w_parsed["report"]
+                    break
+                if getattr(task_output, "raw", ""):
+                    chosen_report = getattr(task_output, "raw", "")
+                    break
 
-    return raw, raw_pipeline_data, None
+    if chosen_report is None:
+        chosen_report = raw
+
+    raw_pipeline_data, chosen_report = reconcile_pipeline_results(
+        raw_pipeline_data,
+        chosen_report,
+        multimodal_results=multimodal_results,
+        multimodal_summary_text=multimodal_summary_text,
+    )
+    return chosen_report, raw_pipeline_data, None
 
 
 def print_manual_fallback_instructions(claim: str, session_id: str, multimodal_summary_text: str, error: str) -> None:
@@ -384,13 +399,19 @@ def main():
     )
 
     print("\n=== Step 2: Running text pipeline (automated) ===", file=sys.stderr)
+    mm_results = {
+        "image_analysis": image_result,
+        "video_analysis": video_result,
+        "document_analysis": document_result,
+    }
     report_text, raw_pipeline_data, error = run_text_pipeline_direct(
         args.claim, 
         args.session_id, 
         multimodal_summary_text,
         args.image,
         args.video,
-        args.document
+        args.document,
+        multimodal_results=mm_results,
     )
 
     combined = {

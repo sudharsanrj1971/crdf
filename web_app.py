@@ -206,9 +206,20 @@ async def analyze(
 
         mm_sum = build_multimodal_summary(img_res, vid_res, doc_res)
         
-        # We pass image_path, video_path, document_path, and mm_sum to the pipeline
-        # (Modifications applied directly inside run_full_crdf.py for Fix 2)
-        rep_txt, raw_data, err = run_text_pipeline_direct(claim, session_id, mm_sum, image_path, video_path, document_path)
+        mm_results = {
+            "image_analysis": img_res,
+            "video_analysis": vid_res,
+            "document_analysis": doc_res,
+        }
+        rep_txt, raw_data, err = run_text_pipeline_direct(
+            claim,
+            session_id,
+            mm_sum,
+            image_path,
+            video_path,
+            document_path,
+            multimodal_results=mm_results,
+        )
         
         return {
             "claim": claim,
