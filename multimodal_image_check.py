@@ -18,6 +18,20 @@ import sys
 from pathlib import Path
 
 from crewai import Agent, Task, Crew
+from crewai.tools import tool
+
+from media_utils import inspect_media_file
+
+
+@tool("inspect_visual_media")
+def inspect_visual_media(file_path: str) -> str:
+    """Inspect the actual pixel content, text, lighting, and manipulation signs of a local image file."""
+    return inspect_media_file(
+        file_path,
+        "Describe strictly and literally what is visible in this image: exact objects, style "
+        "(photograph vs illustration/icon/diagram), any text shown, lighting/edges, and signs of "
+        "editing or compositing. Do not guess context from filenames.",
+    )
 
 
 def build_image_agent() -> Agent:
@@ -36,7 +50,7 @@ def build_image_agent() -> Agent:
             "being used to falsely support a claim it has nothing to do with"
         ),
         llm="gemini/gemini-3.5-flash-lite",
-        multimodal=True,  # still works in this version, just deprecated
+        tools=[inspect_visual_media],
         verbose=False,
         allow_delegation=False,
     )
@@ -45,9 +59,10 @@ def build_image_agent() -> Agent:
 def build_image_task(agent: Agent, claim: str, image_path: str) -> Task:
     return Task(
         description=(
-            f"Perform two SEPARATE checks on the attached image and never "
-            f"conflate them.\n\n"
-            f"Check 1 - Manipulation: examine the image for technical signs "
+            f"First, you MUST call the inspect_visual_media tool with file_path=\"{image_path}\" "
+            f"to inspect the actual image bytes.\n\n"
+            f"Based strictly on what inspect_visual_media reports, perform two SEPARATE checks and never conflate them.\n\n"
+            f"Check 1 - Manipulation: examine the observed visual details for technical signs "
             f"of editing such as lighting inconsistencies, cloning artifacts, "
             f"unnatural hard edges, or compositing seams, and state whether "
             f"it appears manipulated.\n\n"
@@ -57,20 +72,18 @@ def build_image_task(agent: Agent, claim: str, image_path: str) -> Task:
             f"unedited real photo can still be irrelevant to or misused for "
             f"a claim, and a manipulated image could coincidentally still "
             f"depict something related to the claim.\n\n"
-            f"You MUST actually look at the attached image content to answer "
-            f"both checks with specific visual details you observe - do not "
-            f"answer generically."
+            f"If the visual description is too blurry or ambiguous to confirm or deny the claim, "
+            f"set matches_claim to 'undetermined'."
         ),
         expected_output=(
             "A JSON object with fields: has_image (boolean, true since an "
             "image is attached), manipulation_check (object with: "
             "appears_manipulated (boolean), reasoning (string, must "
-            "reference specific visual details you observed)), "
+            "reference specific visual details observed by inspect_visual_media)), "
             "content_match_check (object with: matches_claim (boolean or "
             "'undetermined'), reasoning (string))."
         ),
         agent=agent,
-        multimodal=True,
     )
 
 

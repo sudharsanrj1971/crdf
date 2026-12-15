@@ -11,6 +11,19 @@ import json
 from pathlib import Path
 
 from crewai import Agent, Task, Crew
+from crewai.tools import tool
+
+from media_utils import inspect_media_file
+
+
+@tool("inspect_video_media")
+def inspect_video_media(file_path: str) -> str:
+    """Inspect the actual visual and audio content of a local video file for manipulation and content."""
+    return inspect_media_file(
+        file_path,
+        "Analyze this video across its full duration. Describe strictly what is shown and heard, "
+        "and note any signs of editing, unnatural cuts, audio-visual desync, or deepfake artifacts.",
+    )
 
 
 def build_video_agent() -> Agent:
@@ -30,7 +43,7 @@ def build_video_agent() -> Agent:
             "supports the claim, and both distinctions matter"
         ),
         llm="gemini/gemini-3.5-flash-lite",
-        multimodal=True,
+        tools=[inspect_video_media],
         verbose=False,
         allow_delegation=False,
     )
@@ -39,30 +52,26 @@ def build_video_agent() -> Agent:
 def build_video_task(agent: Agent, claim: str, video_path: str) -> Task:
     return Task(
         description=(
-            f"Perform two SEPARATE checks on the attached video and never "
-            f"conflate them.\n\n"
-            f"Check 1 - Manipulation: examine the video for signs of "
+            f"First, you MUST call inspect_video_media with file_path=\"{video_path}\" "
+            f"to analyze the actual video bytes.\n\n"
+            f"Based strictly on what inspect_video_media reports, perform two SEPARATE checks and never conflate them.\n\n"
+            f"Check 1 - Manipulation: examine the observed details for signs of "
             f"editing, such as unnatural cuts, audio-visual desync, or "
-            f"deepfake artifacts, and state whether it appears "
-            f"manipulated.\n\n"
+            f"deepfake artifacts, and state whether it appears manipulated.\n\n"
             f"Check 2 - Content Match: independently assess whether what "
             f"the video actually shows and says matches this claim: "
             f"\"{claim}\", regardless of whether it is manipulated.\n\n"
-            f"You MUST actually watch/analyze the attached video content to "
-            f"answer both checks with specific details you observe - do "
-            f"not answer generically.\n\n"
             f"Video file path to analyze: {video_path}"
         ),
         expected_output=(
             "A JSON object with fields: has_video (boolean, true since a "
             "video is attached), manipulation_check (object with: "
             "appears_manipulated (boolean), reasoning (string, must "
-            "reference specific details you observed)), "
+            "reference specific details observed)), "
             "content_match_check (object with: matches_claim (boolean or "
             "'undetermined'), reasoning (string))."
         ),
         agent=agent,
-        multimodal=True,
     )
 
 

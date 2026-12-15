@@ -11,6 +11,20 @@ import json
 from pathlib import Path
 
 from crewai import Agent, Task, Crew
+from crewai.tools import tool
+
+from media_utils import inspect_media_file
+
+
+@tool("inspect_document_media")
+def inspect_document_media(file_path: str) -> str:
+    """Extract literal text from a local document or image file (.png, .jpg, .pdf, .docx, .txt)."""
+    return inspect_media_file(
+        file_path,
+        "Extract all literal text visible in this document or image exactly as written, including "
+        "headings, tables, and dates, without paraphrasing or correcting anything. Mark genuinely "
+        "unreadable parts as [illegible]. If there is no readable text at all, reply exactly: NO_TEXT_CONTENT.",
+    )
 
 
 def build_ocr_agent() -> Agent:
@@ -26,7 +40,7 @@ def build_ocr_agent() -> Agent:
             "content and marks it clearly instead"
         ),
         llm="gemini/gemini-3.5-flash-lite",
-        multimodal=True,
+        tools=[inspect_document_media],
         verbose=False,
         allow_delegation=False,
     )
@@ -35,32 +49,28 @@ def build_ocr_agent() -> Agent:
 def build_ocr_task(agent: Agent, document_path: str) -> Task:
     return Task(
         description=(
-            f"Extract all literal text from the attached document/image "
+            f"First, you MUST call inspect_document_media with file_path=\"{document_path}\" "
+            f"to read the actual document bytes.\n\n"
+            f"Return all literal text extracted from the document/image "
             f"exactly as written, including any tables, headings, and "
             f"dates, without cleaning up grammar, paraphrasing, or "
             f"correcting anything. Mark any section that is genuinely "
             f"unreadable as [illegible] rather than guessing at its "
             f"content.\n\n"
-            f"CRITICAL - DO NOT HALLUCINATE: If the image contains no "
-            f"readable text at all (e.g. it is a photo, illustration, "
-            f"abstract graphic, or blank), you MUST set has_text_content "
-            f"to false and extracted_text to an empty string. NEVER "
-            f"invent example text, sample documents, invoices, or any "
-            f"content that is not literally visible in the image. "
-            f"Fabricating text is a critical failure - if in doubt, report "
-            f"less text rather than more.\n\n"
+            f"CRITICAL - DO NOT HALLUCINATE: If inspect_document_media returns "
+            f"NO_TEXT_CONTENT or no readable text, you MUST set has_text_content "
+            f"to false and extracted_text to an empty string.\n\n"
             f"Document file path: {document_path}"
         ),
         expected_output=(
             "A JSON object with fields: has_document (boolean, true), "
             "has_text_content (boolean, true only if actual readable text "
-            "was found in the image), extracted_text (string, the literal "
+            "was found in the document), extracted_text (string, the literal "
             "transcribed text, or empty string if has_text_content is "
             "false), unreadable_sections (array of strings describing any "
             "[illegible] markers used, empty array if none)."
         ),
         agent=agent,
-        multimodal=True,
     )
 
 
