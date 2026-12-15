@@ -21,7 +21,9 @@ export default defineConfig(() => {
         '/health': { target: process.env.PYTHON_BACKEND_URL || 'http://127.0.0.1:8000', changeOrigin: true },
       },
       hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      watch: process.env.DISABLE_HMR === 'true' ? null : {
+        ignored: ['**/crew.log*', '**/output/**', '**/qa_output/**'],
+      },
     },
   };
 });

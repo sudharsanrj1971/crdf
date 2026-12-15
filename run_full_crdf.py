@@ -190,6 +190,7 @@ def run_text_pipeline_direct(
     crew_path = Path("crew.jsonc")
     if not crew_path.is_file():
         return None, None, f"crew.jsonc not found at {crew_path.resolve()}"
+    Path("output").mkdir(exist_ok=True)
 
     # Inject multimodal context into the claim
     claim_with_context = claim
@@ -246,6 +247,7 @@ def run_text_pipeline_direct(
     crew_path = Path("crew.jsonc")
     if not crew_path.is_file():
         return None, None, f"crew.jsonc not found at {crew_path.resolve()}"
+    Path("output").mkdir(exist_ok=True)
 
     # Inject multimodal context into the claim for the full crew
     claim_with_context = claim

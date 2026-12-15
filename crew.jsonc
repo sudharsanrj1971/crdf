@@ -195,6 +195,6 @@
   "process": "sequential",
   "verbose": true,
   "memory": false,
-  "output_log_file": "crew.log",
+  "output_log_file": "output/crew.log",
   "inputs": {}
 }
