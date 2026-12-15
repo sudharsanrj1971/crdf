@@ -18,6 +18,7 @@ crew.log.txt
 uv.lock
 bun.lock
 output/
+qa_output/
 tests/
 *.png
 *.jpg
