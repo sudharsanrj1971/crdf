@@ -9,6 +9,7 @@ import json
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 import os
 import sys
@@ -159,7 +160,11 @@ async def analyze(
     pipeline_cancel_event = threading.Event()
 
     def _run_pipeline():
+        mm_durations_ms = {}
+        t_mm = time.perf_counter()
         img_res = run_image_check(claim, image_path)
+        if img_res.get("has_image"):
+            mm_durations_ms["check_image_authenticity"] = max(1, round((time.perf_counter() - t_mm) * 1000))
         if pipeline_cancel_event.is_set():
             return {
                 "claim": claim,
@@ -174,7 +179,10 @@ async def analyze(
                 "text_pipeline_error": "Cancelled: timeout fired during image check.",
             }
 
+        t_mm = time.perf_counter()
         vid_res = run_video_check(claim, video_path)
+        if vid_res.get("has_video"):
+            mm_durations_ms["check_video_authenticity"] = max(1, round((time.perf_counter() - t_mm) * 1000))
         if pipeline_cancel_event.is_set():
             return {
                 "claim": claim,
@@ -189,7 +197,10 @@ async def analyze(
                 "text_pipeline_error": "Cancelled: timeout fired during video check.",
             }
 
+        t_mm = time.perf_counter()
         doc_res = run_document_check(document_path)
+        if doc_res.get("has_document"):
+            mm_durations_ms["extract_document_text"] = max(1, round((time.perf_counter() - t_mm) * 1000))
         if pipeline_cancel_event.is_set():
             return {
                 "claim": claim,
@@ -221,6 +232,9 @@ async def analyze(
             multimodal_results=mm_results,
             cancel_event=pipeline_cancel_event,
         )
+        if isinstance(raw_data, dict):
+            durations = raw_data.setdefault("_task_durations_ms", {})
+            durations.update(mm_durations_ms)
         
         return {
             "claim": claim,

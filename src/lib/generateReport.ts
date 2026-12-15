@@ -165,7 +165,14 @@ export function createReportPdf(data: ReportData): { doc: jsPDF; filename: strin
   let verdictColor = [16, 185, 129]; // green
   if (lowerV.includes('false') || lowerV.includes('debunked')) {
     verdictColor = [239, 68, 68]; // red
-  } else if (lowerV.includes('partially') || lowerV.includes('more evidence') || lowerV.includes('unverifiable')) {
+  } else if (
+    lowerV.includes('partially') ||
+    lowerV.includes('more evidence') ||
+    lowerV.includes('unverifiable') ||
+    lowerV.includes('clarification') ||
+    lowerV.includes('mixed') ||
+    lowerV.includes('misleading')
+  ) {
     verdictColor = [217, 119, 6]; // amber
   }
 

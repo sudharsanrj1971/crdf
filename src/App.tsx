@@ -476,10 +476,10 @@ export default function App() {
                 <DropZone
                   type="document"
                   title="Drop document"
-                  formatsDesc="PDF, DOCX, TXT"
+                  formatsDesc="PDF, DOCX, TXT, PNG, JPG"
                   maxSizeBytes={20 * 1024 * 1024}
                   maxSizeLabel="20 MB"
-                  allowedExtensions={['pdf', 'docx', 'txt']}
+                  allowedExtensions={['pdf', 'docx', 'txt', 'png', 'jpg', 'jpeg']}
                   file={documentFile}
                   onFileSelect={setDocumentFile}
                   error={documentError}

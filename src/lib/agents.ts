@@ -1,8 +1,8 @@
 /**
- * Single AGENTS constant array defining the multi-agent verification pipeline.
- * Edit this array to add, reorder, or rename agents in the CRDF system.
+ * Single AGENTS constant array defining all 16 agents in the CRDF verification pipeline.
  */
 export const AGENTS = [
+  "Authentication & Session Guardian",
   "Claim Intake Specialist",
   "Claim Decomposer",
   "Document OCR Agent",
@@ -16,7 +16,8 @@ export const AGENTS = [
   "Risk & Severity Assessor",
   "Confidence Scorer",
   "Final Decision Maker",
-  "Report Writer & Quality Verifier",
+  "Report Writer",
+  "Quality Verifier",
 ] as const;
 
 export type AgentName = typeof AGENTS[number];

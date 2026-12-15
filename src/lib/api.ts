@@ -134,9 +134,24 @@ export async function analyzeClaim(
   // --- LIVE BACKEND MODE ---
   const targetUrl = `${BACKEND_URL}/analyze`;
 
+  const getOrCreateSessionId = (): string => {
+    try {
+      const existing = localStorage.getItem('crdf_session_id');
+      if (existing && existing.length >= 8) return existing;
+      const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().slice(0, 12)
+        : Math.random().toString(36).substring(2, 14);
+      const created = `crdf-${Date.now().toString(36)}-${rand}`;
+      localStorage.setItem('crdf_session_id', created);
+      return created;
+    } catch {
+      return `crdf-${Date.now().toString(36)}`;
+    }
+  };
+
   const formData = new FormData();
   formData.append('claim', trimmedClaim);
-  formData.append('session_id', 'none');
+  formData.append('session_id', getOrCreateSessionId());
   if (files.image) formData.append('image', files.image);
   if (files.video) formData.append('video', files.video);
   if (files.document) formData.append('document', files.document);
@@ -207,7 +222,7 @@ export function extractVerdict(data: AnalyzeResponse): { verdict: string; confid
     return { verdict: 'Requires Clarification', confidence: 0 };
   }
 
-  const m = report.match(/final verdict[^:\n]*:\s*(.+?)\s*\|\s*confidence score[^:\n]*:\s*([\d.]+)/i);
+  const m = report.match(/final verdicts?[^:\n]*:\s*(.+?)\s*\|\s*confidence scores?[^:\n]*:\s*([\d.]+)/i);
   if (m) {
     return { verdict: m[1].replace(/\*+/g, '').trim(), confidence: Math.round(parseFloat(m[2])) };
   }
@@ -224,37 +239,48 @@ export function extractVerdict(data: AnalyzeResponse): { verdict: string; confid
   return { verdict: 'Undetermined', confidence: 0 };
 }
 
-const TASK_TO_AGENT: Record<string, string> = {
-  take_the_raw_user_task: 'Claim Intake Specialist',
-  decompose_claim_into_subclaims: 'Claim Decomposer',
-  extract_document_text: 'Document OCR Agent',
-  check_image_authenticity: 'Image Authenticity Evaluator',
-  check_video_authenticity: 'Video Analysis Agent',
-  authenticate_cited_sources: 'Source Authentication Agent',
-  collect_evidence_for_subclaims: 'Evidence Collector',
-  score_source_credibility: 'Source Credibility Scorer',
-  detect_contradictions: 'Contradiction Detector',
-  cross_verify_independently: 'Independent Cross-Verifier',
-  assess_risk_and_severity: 'Risk & Severity Assessor',
-  score_confidence: 'Confidence Scorer',
-  make_final_decision: 'Final Decision Maker',
-  write_full_report: 'Report Writer & Quality Verifier',
-  verify_report_quality: 'Report Writer & Quality Verifier',
+const AGENT_TO_TASK: Record<string, string> = {
+  'Authentication & Session Guardian': 'validate_session',
+  'Claim Intake Specialist': 'take_the_raw_user_task',
+  'Claim Decomposer': 'decompose_claim_into_subclaims',
+  'Document OCR Agent': 'extract_document_text',
+  'Image Authenticity Evaluator': 'check_image_authenticity',
+  'Video Analysis Agent': 'check_video_authenticity',
+  'Source Authentication Agent': 'authenticate_cited_sources',
+  'Evidence Collector': 'collect_evidence_for_subclaims',
+  'Source Credibility Scorer': 'score_source_credibility',
+  'Contradiction Detector': 'detect_contradictions',
+  'Independent Cross-Verifier': 'cross_verify_independently',
+  'Risk & Severity Assessor': 'assess_risk_and_severity',
+  'Confidence Scorer': 'score_confidence',
+  'Final Decision Maker': 'make_final_decision',
+  'Report Writer': 'write_full_report',
+  'Quality Verifier': 'verify_report_quality',
 };
 
-/** Agent steps reflect what actually ran (durations are not measured by the backend). */
+/** Agent steps reflect what actually ran with backend-measured task durations. */
 function buildSteps(data: AnalyzeResponse, files: FileAttachments): AgentStep[] {
   const raw = (data.raw_pipeline_data || {}) as Record<string, unknown>;
-  const ran = new Set(Object.keys(raw).map((k) => TASK_TO_AGENT[k]).filter(Boolean));
+  const durations = ((raw._task_durations_ms || {}) as Record<string, number>);
+  const mm = data.multimodal_results;
   return AGENTS.map((agent) => {
+    const taskKey = AGENT_TO_TASK[agent];
     const needsMedia =
-      (agent.includes('Document') && !files.document) ||
-      (agent.includes('Image') && !files.image) ||
-      (agent.includes('Video') && !files.video);
-    const status: AgentStep['status'] = needsMedia ? 'skipped' : ran.has(agent) ? 'completed' : 'skipped';
+      (agent.includes('Document') && !files.document && !mm?.document_analysis?.has_document) ||
+      (agent.includes('Image') && !files.image && !mm?.image_analysis?.has_image) ||
+      (agent.includes('Video') && !files.video && !mm?.video_analysis?.has_video);
+    const hasRan =
+      Boolean(taskKey && raw[taskKey] !== undefined) ||
+      (agent.includes('Document') && Boolean(mm?.document_analysis?.has_document)) ||
+      (agent.includes('Image') && Boolean(mm?.image_analysis?.has_image)) ||
+      (agent.includes('Video') && Boolean(mm?.video_analysis?.has_video));
+    const status: AgentStep['status'] = needsMedia ? 'skipped' : hasRan ? 'completed' : 'skipped';
+    const durationMs = status === 'completed' && taskKey && typeof durations[taskKey] === 'number'
+      ? Math.round(durations[taskKey])
+      : 0;
     return {
       agent,
-      durationMs: 0,
+      durationMs,
       status,
       detail: needsMedia ? 'No input media attached' : status === 'skipped' ? 'Not run for this claim' : 'Completed',
     };

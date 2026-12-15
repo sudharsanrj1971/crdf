@@ -26,6 +26,7 @@ import json
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -241,7 +242,9 @@ def _run_text_pipeline_inner(
     # Run ONLY the intake agent first. If the claim is ambiguous or
     # rejected, return immediately without ever starting the full crew.
     print("[run_full_crdf] Phase 1: running intake mini-crew...", file=sys.stderr)
+    t_intake_0 = time.perf_counter()
     intake_data, intake_err = run_intake_only(claim, session_id, multimodal_summary_text)
+    intake_ms = max(1, round((time.perf_counter() - t_intake_0) * 1000))
 
     if intake_err is not None:
         # Intake itself failed — fall through to full crew as a safety net
@@ -265,7 +268,10 @@ def _run_text_pipeline_inner(
                 f"> **Clarification Required:** {question}\n\n"
                 "Please resubmit your claim with additional specific details (such as names, dates, or locations)."
             )
-            filtered_raw_data = {"take_the_raw_user_task": intake_data}
+            filtered_raw_data = {
+                "take_the_raw_user_task": intake_data,
+                "_task_durations_ms": {"take_the_raw_user_task": intake_ms},
+            }
             print("[run_full_crdf] Intake returned not-ready. Full crew NOT started.", file=sys.stderr)
             return clarification_report, filtered_raw_data, None
 
@@ -317,11 +323,25 @@ def _run_text_pipeline_inner(
         for _ag in getattr(crew_obj, "agents", []):
             _ag.llm = _override_llm
 
+    task_durations_ms: dict[str, int] = {"take_the_raw_user_task": intake_ms}
+    last_task_ts = time.perf_counter()
+
+    def _task_cb(task_output, *_args, **_kwargs):
+        nonlocal last_task_ts
+        if cancel_event is not None and cancel_event.is_set():
+            raise patch_llm_retry.PipelineCancelledError("Cancelled: request timed out.")
+        now_ts = time.perf_counter()
+        dt_ms = max(1, round((now_ts - last_task_ts) * 1000))
+        last_task_ts = now_ts
+        t_name = getattr(task_output, "name", None) or ""
+        if t_name:
+            task_durations_ms[t_name] = dt_ms
+
+    crew_obj.task_callback = _task_cb
     if cancel_event is not None:
         def _abort_cb(*_args, **_kwargs):
             if cancel_event.is_set():
                 raise patch_llm_retry.PipelineCancelledError("Cancelled: request timed out.")
-        crew_obj.task_callback = _abort_cb
         crew_obj.step_callback = _abort_cb
 
     try:
@@ -342,6 +362,7 @@ def _run_text_pipeline_inner(
         t_raw = getattr(task_output, "raw", "") or ""
         t_parsed, _ = _parse_task_output(t_raw)
         raw_pipeline_data[t_name] = t_parsed if t_parsed is not None else t_raw
+    raw_pipeline_data["_task_durations_ms"] = task_durations_ms
 
     # Don't trust str(result) - it returns whichever task ran LAST in
     # sequence, not necessarily the actual final report. Explicitly find
