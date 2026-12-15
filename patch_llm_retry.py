@@ -5,9 +5,39 @@ parses the required delay from the error message (or defaults to 60s/10s), sleep
 """
 
 import sys
+import threading
 import time
 import re
 import litellm
+
+# Thread-local cancellation event so timed-out requests abort retries/LLM calls immediately
+_cancel_tls = threading.local()
+
+
+def set_cancel_event(event: threading.Event | None) -> None:
+    _cancel_tls.event = event
+
+
+def get_cancel_event() -> threading.Event | None:
+    return getattr(_cancel_tls, "event", None)
+
+
+class PipelineCancelledError(RuntimeError):
+    """Raised when an in-flight pipeline request is cancelled after timeout."""
+
+
+def _abort_if_cancelled() -> None:
+    ev = get_cancel_event()
+    if ev is not None and ev.is_set():
+        raise PipelineCancelledError("Pipeline execution cancelled after timeout.")
+
+
+def _cancellable_sleep(delay: float) -> None:
+    ev = get_cancel_event()
+    if ev is None:
+        time.sleep(delay)
+    elif ev.wait(delay):
+        raise PipelineCancelledError("Pipeline execution cancelled after timeout.")
 
 # Set LiteLLM global fallback settings
 litellm.num_retries = 5
@@ -53,9 +83,13 @@ _original_acompletion = litellm.acompletion
 def patched_completion(*args, **kwargs):
     max_retries = 5
     for attempt in range(max_retries):
+        _abort_if_cancelled()
         try:
             return _original_completion(*args, **kwargs)
+        except PipelineCancelledError:
+            raise
         except Exception as e:
+            _abort_if_cancelled()
             err_str = str(e)
             is_retryable = (
                 "429" in err_str or
@@ -81,7 +115,7 @@ def patched_completion(*args, **kwargs):
                     file=sys.stderr,
                     flush=True
                 )
-                time.sleep(delay)
+                _cancellable_sleep(delay)
             else:
                 raise
 
@@ -136,9 +170,13 @@ try:
     def patched_gemini_call(self, *args, **kwargs):
         max_retries = 5
         for attempt in range(max_retries):
+            _abort_if_cancelled()
             try:
                 return _orig_gemini_call(self, *args, **kwargs)
+            except PipelineCancelledError:
+                raise
             except Exception as e:
+                _abort_if_cancelled()
                 err_str = str(e)
                 is_retryable = (
                     "429" in err_str or
@@ -164,7 +202,7 @@ try:
                         file=sys.stderr,
                         flush=True
                     )
-                    time.sleep(delay)
+                    _cancellable_sleep(delay)
                 else:
                     raise
 

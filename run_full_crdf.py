@@ -24,6 +24,7 @@ import patch_llm_retry
 import argparse
 import json
 import sys
+import threading
 from pathlib import Path
 
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -169,6 +170,7 @@ def run_text_pipeline_direct(
     video_file: str = "none",
     document_file: str = "none",
     multimodal_results: dict | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[str | None, dict | None, str | None]:
     """Load and run crew.jsonc directly via CrewAI's Python API, bypassing
     the interactive CLI.
@@ -182,6 +184,34 @@ def run_text_pipeline_direct(
 
     Returns (final_report_text, raw_pipeline_data, error_message).
     Exactly one of final_report_text or error_message will be non-None."""
+    patch_llm_retry.set_cancel_event(cancel_event)
+    try:
+        return _run_text_pipeline_inner(
+            claim=claim,
+            session_id=session_id,
+            multimodal_summary_text=multimodal_summary_text,
+            image_file=image_file,
+            video_file=video_file,
+            document_file=document_file,
+            multimodal_results=multimodal_results,
+            cancel_event=cancel_event,
+        )
+    finally:
+        patch_llm_retry.set_cancel_event(None)
+
+
+def _run_text_pipeline_inner(
+    claim: str,
+    session_id: str,
+    multimodal_summary_text: str = "",
+    image_file: str = "none",
+    video_file: str = "none",
+    document_file: str = "none",
+    multimodal_results: dict | None = None,
+    cancel_event: threading.Event | None = None,
+) -> tuple[str | None, dict | None, str | None]:
+    if cancel_event is not None and cancel_event.is_set():
+        return None, None, "Cancelled: request timed out before Phase 1."
     try:
         from crewai.project.crew_loader import load_crew
     except ImportError as e:
@@ -238,7 +268,37 @@ def run_text_pipeline_direct(
             return clarification_report, filtered_raw_data, None
 
     # ── PHASE 2: Full crew (only reached if intake passed) ───────────────
+    if cancel_event is not None and cancel_event.is_set():
+        return None, None, "Cancelled: request timed out before Phase 2."
     print("[run_full_crdf] Phase 2: intake passed, starting full crew...", file=sys.stderr)
+    patch_llm_retry.set_cancel_event(cancel_event)
+    try:
+        return _run_text_pipeline_inner(
+            claim=claim,
+            session_id=session_id,
+            multimodal_summary_text=multimodal_summary_text,
+            image_file=image_file,
+            video_file=video_file,
+            document_file=document_file,
+            multimodal_results=multimodal_results,
+            cancel_event=cancel_event,
+        )
+    finally:
+        patch_llm_retry.set_cancel_event(None)
+
+
+def _run_text_pipeline_inner(
+    claim: str,
+    session_id: str,
+    multimodal_summary_text: str = "",
+    image_file: str = "none",
+    video_file: str = "none",
+    document_file: str = "none",
+    multimodal_results: dict | None = None,
+    cancel_event: threading.Event | None = None,
+) -> tuple[str | None, dict | None, str | None]:
+    if cancel_event is not None and cancel_event.is_set():
+        return None, None, "Cancelled: request timed out before Phase 1."
     try:
         from crewai.project.crew_loader import load_crew
     except ImportError as e:
@@ -277,8 +337,17 @@ def run_text_pipeline_direct(
     else:
         crew_obj = loaded
 
+    if cancel_event is not None:
+        def _abort_cb(*_args, **_kwargs):
+            if cancel_event.is_set():
+                raise patch_llm_retry.PipelineCancelledError("Cancelled: request timed out.")
+        crew_obj.task_callback = _abort_cb
+        crew_obj.step_callback = _abort_cb
+
     try:
         result = crew_obj.kickoff(inputs=inputs)
+    except patch_llm_retry.PipelineCancelledError as e:
+        return None, None, str(e)
     except Exception as e:
         return None, None, f"crew.kickoff() failed: {e}"
 

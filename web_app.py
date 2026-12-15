@@ -219,6 +219,7 @@ async def analyze(
             video_path,
             document_path,
             multimodal_results=mm_results,
+            cancel_event=pipeline_cancel_event,
         )
         
         return {

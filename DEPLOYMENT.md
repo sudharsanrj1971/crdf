@@ -253,8 +253,8 @@ The `crdf-uploads` volume stores temporary file uploads. In a managed cloud depl
 - Check Nginx logs: `docker compose logs frontend`
 
 ### Pipeline times out (504)
-- Default timeout is 5 minutes (300s)
-- The 16-agent pipeline can take 2-4 minutes for complex claims
+- Default timeout is 10 minutes (600s, configurable via `PIPELINE_TIMEOUT_SECONDS`)
+- The 16-agent pipeline can take 2-4 minutes for complex claims (or longer under Gemini 429 rate-limit retries)
 - Check backend logs for rate-limiting (429) from Gemini API
 
 ### Docker build fails
