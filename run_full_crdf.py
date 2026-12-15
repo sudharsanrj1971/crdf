@@ -135,16 +135,17 @@ def run_intake_only(
             f"checkable factual claim, as opposed to a question, greeting, empty "
             f"input, or pure opinion/prediction. If the claim is ambiguous (missing a "
             f"critical name, date, or location needed to verify it), do not guess — "
-            f"instead ask exactly one clarifying question. If the input is not a "
-            f"checkable claim at all, reject it and explain why in one sentence. "
-            f"Output the combined text as the cleaned claim text along with a boolean "
-            f"field ready_for_processing that is true only when the claim is clear "
-            f"enough to move to decomposition."
+            f"instead set status to needs_clarification and put one specific clarifying "
+            f"question in clarification_question. If the input is not a checkable claim "
+            f"at all, set status to rejected and explain why in one sentence in "
+            f"clarification_question. Output the combined text as cleaned_claim along "
+            f"with ready_for_processing (true only when clear enough to verify), "
+            f"status, and clarification_question (string or null)."
         ),
         expected_output=(
             "A JSON object with exactly these fields: cleaned_claim (string), "
-            "ready_for_processing (boolean), and status (string — one of ready, "
-            "needs_clarification, or rejected)."
+            "ready_for_processing (boolean), status (string — one of ready, "
+            "needs_clarification, or rejected), and clarification_question (string or null)."
         ),
         agent=intake_agent,
     )
@@ -271,34 +272,6 @@ def _run_text_pipeline_inner(
     if cancel_event is not None and cancel_event.is_set():
         return None, None, "Cancelled: request timed out before Phase 2."
     print("[run_full_crdf] Phase 2: intake passed, starting full crew...", file=sys.stderr)
-    patch_llm_retry.set_cancel_event(cancel_event)
-    try:
-        return _run_text_pipeline_inner(
-            claim=claim,
-            session_id=session_id,
-            multimodal_summary_text=multimodal_summary_text,
-            image_file=image_file,
-            video_file=video_file,
-            document_file=document_file,
-            multimodal_results=multimodal_results,
-            cancel_event=cancel_event,
-        )
-    finally:
-        patch_llm_retry.set_cancel_event(None)
-
-
-def _run_text_pipeline_inner(
-    claim: str,
-    session_id: str,
-    multimodal_summary_text: str = "",
-    image_file: str = "none",
-    video_file: str = "none",
-    document_file: str = "none",
-    multimodal_results: dict | None = None,
-    cancel_event: threading.Event | None = None,
-) -> tuple[str | None, dict | None, str | None]:
-    if cancel_event is not None and cancel_event.is_set():
-        return None, None, "Cancelled: request timed out before Phase 1."
     try:
         from crewai.project.crew_loader import load_crew
     except ImportError as e:
