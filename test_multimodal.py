@@ -42,7 +42,7 @@ def inspect_visual_media(file_path: str) -> str:
         mime = "image/png" if ext == ".png" else ("image/jpeg" if ext in (".jpg", ".jpeg") else "application/octet-stream")
         data_uri = f"data:{mime};base64,{b64}"
         res = litellm.completion(
-            model="gemini/gemini-3.1-flash-lite",
+            model=patch_llm_retry.get_model_name(),
             messages=[{
                 "role": "user",
                 "content": [
@@ -77,7 +77,7 @@ def main() -> None:
         role="Document and OCR Analyst",
         goal="Extract literal text from uploaded images, screenshots, or documents exactly as written, including tables, headings, and dates, without cleaning up or paraphrasing the original wording",
         backstory="A meticulous transcriber who never improves, summarizes, or corrects the source text - their only job is faithful literal extraction, marking anything unreadable rather than guessing at it",
-        llm="gemini/gemini-3.1-flash-lite",
+        llm=patch_llm_retry.get_model_name(),
         tools=[inspect_visual_media],
         verbose=False,
         allow_delegation=False,
@@ -97,7 +97,7 @@ def main() -> None:
         role="Image and Visual Authenticity Analyst",
         goal="Check uploaded images for signs of manipulation such as lighting inconsistencies or compositing artifacts, and separately assess whether the image's actual content matches the claim it is attached to, keeping these two findings distinct from each other",
         backstory="A forensic image analyst who insists on separating two very different questions that people often confuse: whether an image has been technically altered, and whether an unaltered image is being used to falsely support a claim it has nothing to do with",
-        llm="gemini/gemini-3.1-flash-lite",
+        llm=patch_llm_retry.get_model_name(),
         tools=[inspect_visual_media],
         verbose=False,
         allow_delegation=False,

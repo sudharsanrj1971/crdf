@@ -4,11 +4,20 @@ Automatically catches Gemini 429 rate limit exceptions and transient connection 
 parses the required delay from the error message (or defaults to 60s/10s), sleeps, and retries up to 5 times.
 """
 
+import os
 import sys
 import threading
 import time
 import re
 import litellm
+
+DEFAULT_MODEL = "gemini/gemini-3.5-flash-lite"
+
+
+def get_model_name() -> str:
+    """Return the active LLM identifier from MODEL env var, defaulting to DEFAULT_MODEL."""
+    val = (os.getenv("MODEL") or "").strip()
+    return val if val else DEFAULT_MODEL
 
 # Thread-local cancellation event so timed-out requests abort retries/LLM calls immediately
 _cancel_tls = threading.local()

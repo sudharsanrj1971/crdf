@@ -14,6 +14,7 @@ from crewai import Agent, Task, Crew
 from crewai.tools import tool
 
 from media_utils import inspect_media_file
+from patch_llm_retry import get_model_name
 
 
 @tool("inspect_video_media")
@@ -42,7 +43,7 @@ def build_video_agent() -> Agent:
             "or edited in ways that do not actually change whether it "
             "supports the claim, and both distinctions matter"
         ),
-        llm="gemini/gemini-3.5-flash-lite",
+        llm=get_model_name(),
         tools=[inspect_video_media],
         verbose=False,
         allow_delegation=False,

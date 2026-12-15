@@ -140,13 +140,13 @@ pipeline_executor = ThreadPoolExecutor(max_workers=4)
 
 @app.post("/analyze")
 async def analyze(
-    claim: str = Form(...),
+    claim: Optional[str] = Form(None),
     session_id: str = Form("none"),
     image: UploadFile | None = None,
     video: UploadFile | None = None,
     document: UploadFile | None = None,
 ):
-    if not claim or not claim.strip():
+    if claim is None or not claim.strip():
         raise HTTPException(status_code=400, detail="Claim cannot be empty")
     if len(claim) > 2000:
         raise HTTPException(status_code=400, detail="Claim exceeds maximum length of 2000 characters")

@@ -23,6 +23,7 @@ without a way to finish the run.
 import patch_llm_retry
 import argparse
 import json
+import os
 import sys
 import threading
 from pathlib import Path
@@ -120,7 +121,7 @@ def run_intake_only(
             "of user submissions and knows the difference between a genuine "
             "checkable claim, a vague question, and an opinion disguised as fact"
         ),
-        llm="gemini/gemini-3.5-flash-lite",
+        llm=patch_llm_retry.get_model_name(),
         verbose=False,
         allow_delegation=False,
     )
@@ -309,6 +310,12 @@ def _run_text_pipeline_inner(
             inputs = merged
     else:
         crew_obj = loaded
+
+    if (os.getenv("MODEL") or "").strip():
+        from crewai import LLM
+        _override_llm = LLM(model=patch_llm_retry.get_model_name())
+        for _ag in getattr(crew_obj, "agents", []):
+            _ag.llm = _override_llm
 
     if cancel_event is not None:
         def _abort_cb(*_args, **_kwargs):

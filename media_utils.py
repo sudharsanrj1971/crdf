@@ -6,7 +6,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from patch_llm_retry import parse_retry_delay
+from patch_llm_retry import get_model_name, parse_retry_delay
 
 
 def detect_mime_type(path: Path, original_filename: str | None = None) -> str:
@@ -55,8 +55,7 @@ def detect_mime_type(path: Path, original_filename: str | None = None) -> str:
 
 
 def _gemini_model_id() -> str:
-    raw = (os.getenv("MODEL") or "gemini-3.5-flash-lite").strip()
-    return raw.removeprefix("gemini/")
+    return get_model_name().removeprefix("gemini/")
 
 
 def inspect_media_file(file_path: str, prompt: str, original_filename: str | None = None) -> str:

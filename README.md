@@ -3,7 +3,7 @@
 To run the CRDF backend and expose it publicly for the frontend, follow these steps:
 
 1.  **Set up the environment**:
-    Create a `.env` file from `.env.example` and set your `GEMINI_API_KEY`.
+    Create a `.env` file in the project root from `.env.example` and set your `GEMINI_API_KEY` and `SERPER_API_KEY` (note: `load_dotenv()` checks the project root first and also walks parent directories such as `..\.env` as fallback):
     ```bash
     cp .env.example .env
     # Edit .env and add your key

@@ -126,8 +126,8 @@ docker compose down -v
 |----------|----------|---------|-------------|
 | `GEMINI_API_KEY` | **Yes** | — | Google Gemini API key |
 | `SERPER_API_KEY` | **Yes** | — | Serper web search API key |
-| `MODEL` | No | `gemini/gemini-2.0-flash` | LLM model identifier |
-| `CORS_ORIGINS` | No | `localhost:5173,127.0.0.1:5173` | Allowed CORS origins (comma-separated) |
+| `MODEL` | No | `gemini/gemini-3.5-flash-lite` | LLM model identifier |
+| `CORS_ORIGINS` | No | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000` | Allowed CORS origins (comma-separated) |
 | `CREWAI_TRACING_ENABLED` | No | `false` | Enable CrewAI tracing |
 | `GROQ_API_KEY` | No | — | Only needed for Groq models |
 | `OPENAI_API_KEY` | No | — | Only needed for OpenAI models |

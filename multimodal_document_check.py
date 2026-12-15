@@ -14,6 +14,7 @@ from crewai import Agent, Task, Crew
 from crewai.tools import tool
 
 from media_utils import inspect_media_file
+from patch_llm_retry import get_model_name
 
 
 @tool("inspect_document_media")
@@ -39,7 +40,7 @@ def build_ocr_agent() -> Agent:
             "A meticulous transcriptionist who never guesses at unreadable "
             "content and marks it clearly instead"
         ),
-        llm="gemini/gemini-3.5-flash-lite",
+        llm=get_model_name(),
         tools=[inspect_document_media],
         verbose=False,
         allow_delegation=False,

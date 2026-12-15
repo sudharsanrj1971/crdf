@@ -21,6 +21,7 @@ from crewai import Agent, Task, Crew
 from crewai.tools import tool
 
 from media_utils import inspect_media_file
+from patch_llm_retry import get_model_name
 
 
 @tool("inspect_visual_media")
@@ -49,7 +50,7 @@ def build_image_agent() -> Agent:
             "has been technically altered, and whether an unaltered image is "
             "being used to falsely support a claim it has nothing to do with"
         ),
-        llm="gemini/gemini-3.5-flash-lite",
+        llm=get_model_name(),
         tools=[inspect_visual_media],
         verbose=False,
         allow_delegation=False,

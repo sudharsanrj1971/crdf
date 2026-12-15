@@ -103,6 +103,6 @@ python -m pytest test_edge_cases.py
 ---
 
 ## 5. Assumptions Made
-1. `gemini/gemini-3.1-flash-lite` remains the primary active LLM backend across all CRDF agents, as legacy Gemini 1.5/2.0/2.5 models have been decommissioned by Google APIs.
+1. `gemini/gemini-3.5-flash-lite` (overridable via the `MODEL` environment variable) is the unified default LLM backend across all 16 CRDF agents, `run_full_crdf.py`, `multimodal_*.py`, and `test_multimodal.py`.
 2. The 16-agent / 16-task structure defined in `crew.jsonc` is the authoritative specification, with comments and documentation updated to match.
 3. Windows console stream reconfiguration to UTF-8 is applied at process entry points (`web_app.py`, `run_full_crdf.py`, `test_multimodal.py`) to prevent cp1252 charmap encoding errors.
