@@ -27,19 +27,20 @@ export interface AnalysisResult {
  * Backend base URL configuration.
  * Defaults to same-origin /api.
  */
-export const BACKEND_URL = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/+$/, '');
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+export const BACKEND_URL = API_BASE_URL;
 export const BACKEND_LABEL = 'CRDF Backend';
 
 /**
- * Checks backend reachability via /health.
+ * Checks backend reachability via /api/health.
  * Will not throw or crash the UI upon network failure.
  */
 export async function checkBackendHealth(): Promise<boolean> {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
+    const timeout = setTimeout(() => controller.abort(), 10000);
 
-    const res = await fetch(`${BACKEND_URL}/health`, {
+    const res = await fetch(`${API_BASE_URL}/health`, {
       method: 'GET',
       signal: controller.signal,
     });

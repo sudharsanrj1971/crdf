@@ -25,7 +25,7 @@ if sys.stdout and hasattr(sys.stdout, "reconfigure"):
     except Exception:
         pass
 
-from fastapi import FastAPI, Form, UploadFile, HTTPException, BackgroundTasks
+from fastapi import FastAPI, Form, UploadFile, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -38,7 +38,7 @@ from multimodal_document_check import run_document_check
 from run_full_crdf import build_multimodal_summary, run_text_pipeline_direct
 from render_report import generate_pdf
 
-app = FastAPI(title="CRDF - Claim Research and Detection Framework")
+app = FastAPI(title="CRDF - Claim vs Reality Determination Framework")
 
 @app.on_event("startup")
 async def startup_event_check():
@@ -56,11 +56,11 @@ async def startup_event_check():
 # CORS: comma-separated list in CORS_ORIGINS ("*" allows any origin).
 # CORS_ORIGIN_REGEX (optional) lets you allow e.g. every Vercel preview URL:
 #   CORS_ORIGIN_REGEX=https://.*\.vercel\.app
-_origins_env = os.getenv(
-    "CORS_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
-)
-allowed_origins = [o.strip().rstrip("/") for o in _origins_env.split(",") if o.strip()]
+_origins_env = os.getenv("CORS_ORIGINS", "")
+if not _origins_env.strip():
+    allowed_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+else:
+    allowed_origins = [o.strip().rstrip("/") for o in _origins_env.split(",") if o.strip()]
 _allow_all = "*" in allowed_origins
 
 app.add_middleware(
@@ -72,6 +72,16 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
+
+def _get_client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if parts:
+            return parts[-1]  # LAST entry of X-Forwarded-For
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
 
 UPLOAD_DIR = Path(tempfile.gettempdir()) / "crdf_uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
@@ -139,6 +149,7 @@ pipeline_executor = ThreadPoolExecutor(max_workers=4)
 # Shared cancellation flag - moved to per-request scope inside analyze()
 
 @app.post("/analyze")
+@app.post("/api/analyze")
 async def analyze(
     claim: str = Form(...),
     session_id: str = Form("none"),
@@ -248,6 +259,7 @@ async def analyze(
 
 
 @app.post("/generate_pdf")
+@app.post("/api/generate_pdf")
 async def generate_pdf_endpoint(request: GeneratePdfRequest, background_tasks: BackgroundTasks):
     # Validates structure before chart-generation code runs via Pydantic model
     temp_json = UPLOAD_DIR / f"temp_report_{uuid.uuid4().hex}.json"
@@ -283,6 +295,7 @@ async def generate_pdf_endpoint(request: GeneratePdfRequest, background_tasks: B
 
 
 @app.get("/health")
+@app.get("/api/health")
 async def health_check():
     """Liveness probe. Always 200 while the server is up; key problems are
     reported in the body (the UI shows 'connected' only when ready is true)."""
