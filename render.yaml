@@ -1,13 +1,24 @@
 services:
   - type: web
-    name: crdf-backend
+    name: crdf-web
     runtime: docker
+    dockerfilePath: ./Dockerfile
     plan: free
-    healthCheckPath: /health
+    healthCheckPath: /api/health
     envVars:
       - key: GEMINI_API_KEY
         sync: false
       - key: SERPER_API_KEY
         sync: false
-      - key: CORS_ORIGINS
-        value: "*"
+      - key: ACCESS_CODE
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: MODEL
+        sync: false
+      - key: PIPELINE_TIMEOUT_SECONDS
+        sync: false
+      - key: RATE_LIMIT_PER_HOUR
+        sync: false
+      - key: MAX_UPLOAD_MB
+        sync: false

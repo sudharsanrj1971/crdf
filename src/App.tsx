@@ -10,12 +10,22 @@ import {
   X,
   AlertTriangle,
   ArrowRight,
+  Lock,
 } from 'lucide-react';
 import { DropZone } from './components/DropZone';
 import { ResultCard } from './components/ResultCard';
 import { ErrorNotification } from './components/ErrorNotification';
 import { HistoryDrawer, HistoryItem } from './components/HistoryDrawer';
-import { analyzeClaim, checkBackendHealth, AnalysisResult, BACKEND_LABEL } from './lib/api';
+import {
+  analyzeClaim,
+  checkBackendHealth,
+  checkAuthStatus,
+  verifyAccessCode,
+  getStoredAccessCode,
+  setStoredAccessCode,
+  AnalysisResult,
+  BACKEND_LABEL,
+} from './lib/api';
 
 const MAX_HISTORY_ITEMS = 20;
 
@@ -65,6 +75,11 @@ export default function App() {
   const [mockMode, setMockMode] = useState<boolean>(false);
   const [backendConnected, setBackendConnected] = useState<boolean | null>(null);
   const [dismissWarningBanner, setDismissWarningBanner] = useState<boolean>(false);
+  const [accessCodeRequired, setAccessCodeRequired] = useState<boolean>(false);
+  const [accessCodeUnlocked, setAccessCodeUnlocked] = useState<boolean>(() => Boolean(getStoredAccessCode()));
+  const [accessCodeInput, setAccessCodeInput] = useState<string>('');
+  const [accessCodeError, setAccessCodeError] = useState<string | null>(null);
+  const [accessCodeSubmitting, setAccessCodeSubmitting] = useState<boolean>(false);
 
   // Execution & results state
   const [isRunning, setIsRunning] = useState<boolean>(false);
@@ -93,13 +108,17 @@ export default function App() {
     } catch {}
   }, [historyItems]);
 
-  // Initial and periodic backend health check
+  // Initial and periodic backend health check + auth status check
   useEffect(() => {
     let mounted = true;
     const probeBackend = async () => {
-      const isUp = await checkBackendHealth();
+      const [isUp, auth] = await Promise.all([checkBackendHealth(), checkAuthStatus()]);
       if (mounted) {
         setBackendConnected(isUp);
+        setAccessCodeRequired(auth.accessCodeRequired);
+        if (!auth.accessCodeRequired) {
+          setAccessCodeUnlocked(true);
+        }
       }
     };
 
@@ -110,6 +129,26 @@ export default function App() {
       clearInterval(interval);
     };
   }, []);
+
+  const handleUnlockAccessCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessCodeInput.trim() || accessCodeSubmitting) return;
+    setAccessCodeSubmitting(true);
+    setAccessCodeError(null);
+    try {
+      const ok = await verifyAccessCode(accessCodeInput);
+      if (ok) {
+        setAccessCodeUnlocked(true);
+        setAccessCodeInput('');
+      } else {
+        setAccessCodeError('Invalid access code. Please try again.');
+      }
+    } catch {
+      setAccessCodeError('Could not verify access code.');
+    } finally {
+      setAccessCodeSubmitting(false);
+    }
+  };
 
   // Handle Form Submission
   const handleAnalyze = async (e?: React.FormEvent) => {
@@ -149,7 +188,13 @@ export default function App() {
         resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }, 100);
     } catch (err: any) {
-      setAnalysisError(err.message || 'An error occurred during analysis.');
+      const msg = err.message || 'An error occurred during analysis.';
+      if (msg.toLowerCase().includes('access code')) {
+        setStoredAccessCode('');
+        setAccessCodeRequired(true);
+        setAccessCodeUnlocked(false);
+      }
+      setAnalysisError(msg);
       // Do not add failed run to history
     } finally {
       setIsRunning(false);
@@ -366,6 +411,39 @@ export default function App() {
               </button>
             </div>
           </div>
+        )}
+
+        {/* Access Code Gate (shown when ACCESS_CODE is enabled on backend) */}
+        {accessCodeRequired && !accessCodeUnlocked && !mockMode && (
+          <form
+            onSubmit={handleUnlockAccessCode}
+            className="mb-4 sm:mb-6 p-4 rounded-2xl glass-panel border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center gap-3 shadow-md"
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+              <Lock className="w-4 h-4 text-amber-500 shrink-0" />
+              <span>Access code required for live analysis</span>
+            </div>
+            <div className="flex items-center gap-2 ml-auto flex-wrap">
+              <input
+                type="password"
+                value={accessCodeInput}
+                onChange={(e) => setAccessCodeInput(e.target.value)}
+                placeholder="Enter access code"
+                aria-label="Access code"
+                className="px-3 py-1.5 rounded-xl text-xs sm:text-sm bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+              />
+              <button
+                type="submit"
+                disabled={accessCodeSubmitting || !accessCodeInput.trim()}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white transition cursor-pointer"
+              >
+                {accessCodeSubmitting ? 'Checking...' : 'Unlock'}
+              </button>
+            </div>
+            {accessCodeError && (
+              <p className="w-full text-xs text-rose-500 font-medium">{accessCodeError}</p>
+            )}
+          </form>
         )}
 
         {/* Hero Section */}

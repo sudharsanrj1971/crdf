@@ -1,122 +1,71 @@
-# CRDF System - Deployment Guide
+# CRDF - Deployment Guide
 
-## Free hosting (recommended split)
-
-The Python backend (FastAPI + CrewAI) and the React frontend deploy separately.
-Prices/limits change - re-check before relying on them.
-
-| Part | Platform | Why / caveats |
-|------|----------|---------------|
-| Frontend (static `dist/`) | **Cloudflare Pages** (or Netlify) | Free static hosting, no personal-use-only clause. Vercel Hobby also works but is non-commercial only. |
-| Backend (Docker) | **Render free web service** | No card needed; 512 MB RAM and spins down after 15 idle min (about 1 min cold start); Render says not for production. CrewAI + matplotlib is tight in 512 MB - if it OOMs, use Google Cloud Run (free quota, card required) with 1-2 GiB. |
-| Not free | Hugging Face Docker Spaces | HF docs now require a paid plan to create Docker Spaces. |
-
-### Steps
-1. **Backend (Render):** New > Blueprint > pick this repo (uses `render.yaml`). Set `GEMINI_API_KEY`, `SERPER_API_KEY`. Set `CORS_ORIGINS` to your frontend URL (or leave `*`). Check `https://<service>.onrender.com/health` returns `"ready": true`.
-2. **Frontend (Cloudflare Pages / Netlify / Vercel):** build command `npm run build`, output `dist`, env var `VITE_BACKEND_URL=https://<service>.onrender.com` (no trailing slash).
-3. Open the site: the header should show the backend as connected. First request after idle takes about a minute (cold start).
-
-### Local run (no Docker)
-```bash
-pip install -r requirements.txt && uvicorn web_app:app --port 8000   # terminal 1
-npm install && npm run dev                                          # terminal 2 (Vite proxies /analyze,/generate_pdf,/health)
-```
-Single-origin alternative: `npm run build && NODE_ENV=production npm start` (gateway proxies to `PYTHON_BACKEND_URL`).
+CRDF (Claim Research and Detection Framework) can be deployed either as a single Docker web service on **Render** (using `Dockerfile` + `render.yaml`) or as a two-container stack locally with **Docker Compose** (`docker-compose.yml`).
 
 ---
 
+## Option 1: Deploy to Render (Click-by-Click)
 
-## Architecture Overview
+1. **Push your branch to GitHub**
+   - Ensure `Dockerfile`, `render.yaml`, `requirements.txt`, `web_app.py`, and `src/` are pushed to your GitHub repository.
+   - Verify `.env` is **not** committed (`.gitignore` excludes it).
 
-The CRDF system consists of two containerized services:
+2. **Connect your GitHub repository in Render**
+   - Sign in to [Render](https://dashboard.render.com/).
+   - Click **New +** -> **Blueprint** (or **Web Service** if configuring manually).
+   - Connect your GitHub account if not already connected, and select the `crdf` repository and branch (`deploy-ready` or your target deploy branch).
+   - Render reads `render.yaml`, which configures:
+     - **Runtime:** Docker (`./Dockerfile`)
+     - **Health check path:** `/api/health`
+     - **Port:** Render automatically injects `PORT`, and the container binds to `0.0.0.0:$PORT` with a `620s` keep-alive timeout.
 
-| Service | Technology | Container | Port |
-|---------|-----------|-----------|------|
-| **Backend** | FastAPI + CrewAI (16 agents) + multimodal checks | `crdf-backend` | 8000 |
-| **Frontend** | React + Vite (static build served by Nginx) | `crdf-frontend` | 80 |
+3. **Set required environment variables**
+   In the Render Blueprint / Service **Environment** page, fill in the variables listed in `render.yaml` (`sync: false`):
+   - `GEMINI_API_KEY`: Your Google Gemini API key (required)
+   - `SERPER_API_KEY`: Your Serper.dev API key (required for web search)
+   - `ACCESS_CODE`: A secret access code to protect your public URL (recommended)
+   - `ALLOWED_ORIGINS`: Your Render service URL, e.g. `https://crdf-web.onrender.com` (comma-separated if multiple; never `*`)
+   - `MODEL`: Optional model override (e.g. `gemini/gemini-3.5-flash-lite`)
+   - `PIPELINE_TIMEOUT_SECONDS`: `600`
+   - `RATE_LIMIT_PER_HOUR`: `5` (per-IP hourly limit on `/api/analyze`)
+   - `MAX_UPLOAD_MB`: `10` (per-file upload cap)
 
-```
-┌──────────────┐      ┌──────────────┐
-│   Frontend   │──────│   Backend    │
-│  (Nginx:80)  │proxy │ (uvicorn:8000)│
-│  Static SPA  │ ───► │  FastAPI API  │
-└──────────────┘      └──────────────┘
-       │                     │
-       │                ┌────┴────┐
-       │                │ Gemini  │
-       │                │ Serper  │
-       │                │  APIs   │
-       │                └─────────┘
-     Browser
-```
+4. **Deploy**
+   - Click **Apply** / **Create Web Service**.
+   - Render builds the multi-stage Docker image (Node 20 builds `dist/`, Python 3.12 installs dependencies and serves both the UI and `/api/*`).
+   - Wait for the deploy status to turn **Live** and the `/api/health` check to return `200 OK`.
 
-Nginx reverse-proxies `/analyze`, `/generate_pdf`, and `/health` to the backend. All other routes serve the React SPA with client-side routing fallback.
+5. **Test the live deployment**
+   - Health check: open `https://<your-service>.onrender.com/api/health` and confirm `"status": "ok"` and `"ready": true`.
+   - Open `https://<your-service>.onrender.com/` in your browser.
+   - If `ACCESS_CODE` is set, enter it in the **Access code required** banner and click **Unlock**.
+   - Submit a short claim (e.g. `"The Eiffel Tower is in Paris"`) and verify a real determination and PDF download work.
+
+6. **Free-tier sleep & resource behaviour**
+   - Render's **Free** web service plan spins down after **15 minutes of inactivity**. The first request after sleep has a cold start of roughly **30–60 seconds** while the container boots.
+   - Render's Free plan provides **512 MB RAM**. Heavy multi-agent CrewAI + Matplotlib PDF runs can approach 512 MB; if you observe out-of-memory restarts under concurrent load, upgrade to a Starter/Standard instance (1–2 GB RAM).
+   - Render's HTTP request timeout must accommodate long analyses; `uvicorn` and `PIPELINE_TIMEOUT_SECONDS` are configured for `600s`.
 
 ---
 
-## Prerequisites
+## Option 2: Local Docker Compose (Frontend Nginx :80 + Backend FastAPI :8000)
 
-- **Docker** ≥ 24.0 and **Docker Compose** ≥ 2.20
-- API keys for:
-  - [Google Gemini](https://aistudio.google.com/apikey) (`GEMINI_API_KEY`)
-  - [Serper](https://serper.dev/) (`SERPER_API_KEY`)
-
----
-
-## Quick Start (Docker Compose)
-
-### 1. Clone and configure
-
-```bash
-git clone <your-repo-url> crdf_system
-cd crdf_system
-cp .env.example .env
-```
-
-Edit `.env` and fill in your API keys:
-
-```env
-GEMINI_API_KEY=your-real-key-here
-SERPER_API_KEY=your-real-key-here
-```
-
-> **⚠️ Never commit `.env` to version control.** The `.gitignore` already excludes it.
-
-### 2. Build and start
-
-```bash
-docker compose up --build -d
-```
-
-This will:
-1. Build the backend image (Python 3.12 + all dependencies)
-2. Build the frontend image (Node 20 build → Nginx serve)
-3. Start both containers on a shared bridge network
-4. Wait for backend health check before starting frontend
-
-### 3. Verify
-
-```bash
-# Check health endpoint
-curl http://localhost:8000/health
-
-# Open the app
-open http://localhost
-```
-
-The app should be accessible at **http://localhost** (port 80).
-
-### 4. Stop
-
-```bash
-docker compose down
-```
-
-To also remove the persistent upload volume:
-
-```bash
-docker compose down -v
-```
+1. Copy `.env.example` to `.env` and fill in `GEMINI_API_KEY`, `SERPER_API_KEY`, and optionally `ACCESS_CODE`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Build and start both containers:
+   ```bash
+   docker compose build
+   docker compose up -d
+   ```
+3. Verify:
+   - Health check via Nginx proxy: `curl http://localhost/api/health`
+   - Open `http://localhost` in your browser.
+4. Stop containers when finished:
+   ```bash
+   docker compose down
+   ```
 
 ---
 
@@ -124,140 +73,13 @@ docker compose down -v
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `GEMINI_API_KEY` | **Yes** | — | Google Gemini API key |
-| `SERPER_API_KEY` | **Yes** | — | Serper web search API key |
+| `GEMINI_API_KEY` | Yes | — | Google Gemini API key |
+| `SERPER_API_KEY` | Yes | — | Serper web search API key |
+| `ACCESS_CODE` | Recommended | `""` | Shared access code required in `X-Access-Code` header |
+| `ALLOWED_ORIGINS` | Recommended | `""` | Comma-separated allowed CORS origins (wildcard `*` rejected) |
+| `RATE_LIMIT_PER_HOUR` | No | `5` | Max `/api/analyze` requests per IP per hour (`0` disables) |
+| `MAX_UPLOAD_MB` | No | `10` | Max upload size per file in MB |
+| `PIPELINE_TIMEOUT_SECONDS` | No | `600` | Backend pipeline timeout in seconds |
 | `MODEL` | No | `gemini/gemini-3.5-flash-lite` | LLM model identifier |
-| `CORS_ORIGINS` | No | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000` | Allowed CORS origins (comma-separated) |
-| `CREWAI_TRACING_ENABLED` | No | `false` | Enable CrewAI tracing |
-| `GROQ_API_KEY` | No | — | Only needed for Groq models |
-| `OPENAI_API_KEY` | No | — | Only needed for OpenAI models |
-
----
-
-## Local Development (Without Docker)
-
-### Backend
-
-```bash
-# Create and activate virtual environment
-python -m venv .venv
-.venv\Scripts\activate  # Windows
-# source .venv/bin/activate  # Linux/Mac
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Set environment variables
-cp .env.example .env
-# Edit .env with your API keys
-
-# Start the backend
-python -m uvicorn web_app:app --host 127.0.0.1 --port 8000
-```
-
-### Frontend
-
-```bash
-# Install Node dependencies
-npm ci
-
-# Start dev server (with API proxy to backend)
-npx vite --port 5173
-
-# Or build for production
-npx vite build
-```
-
-In dev mode, Vite proxies `/analyze`, `/generate_pdf`, and `/health` to `http://127.0.0.1:8000` automatically.
-
----
-
-## CI/CD (GitHub Actions)
-
-The CI workflow (`.github/workflows/ci.yml`) runs on every push/PR to `main`:
-
-1. **Lint & Test**: TypeScript check, Vite build, Python edge-case tests
-2. **Docker Build**: Builds both images and verifies backend startup
-
-### Required GitHub Secrets
-
-Set these in your repository settings → Secrets and variables → Actions:
-
-- `GEMINI_API_KEY`
-- `SERPER_API_KEY`
-
----
-
-## Production Deployment Considerations
-
-### Cloud Hosting Options
-
-The Docker Compose setup is directly deployable to:
-
-- **Google Cloud Run** (with `docker-compose` or individual service deploy)
-- **AWS ECS / Fargate**
-- **Azure Container Apps**
-- **Any VPS** with Docker installed
-
-### Resource Requirements
-
-| Service | Min RAM | Recommended RAM | CPU |
-|---------|---------|-----------------|-----|
-| Backend | 512 MB | 2 GB | 2 vCPU |
-| Frontend | 64 MB | 128 MB | 0.25 vCPU |
-
-The backend needs sufficient memory for the 16-agent CrewAI pipeline, which runs multiple concurrent LLM calls and in-memory JSON processing.
-
-### Security Checklist
-
-- [ ] API keys stored in cloud secret manager (not plain env vars)
-- [ ] HTTPS enabled via load balancer or reverse proxy
-- [ ] `CORS_ORIGINS` set to actual production domain
-- [ ] Rate limiting configured at load balancer level
-- [ ] Logging forwarded to centralized log aggregation
-- [ ] Container images scanned for vulnerabilities
-
-### Persistent Storage
-
-The `crdf-uploads` volume stores temporary file uploads. In a managed cloud deployment, consider:
-- Using cloud object storage (S3/GCS) instead of local volumes
-- Setting up periodic cleanup of old temporary files
-- The volume can be safely cleared — it only contains transient upload data
-
----
-
-## File Reference
-
-| File | Purpose |
-|------|---------|
-| `Dockerfile.backend` | Backend container (Python 3.12, uvicorn) |
-| `Dockerfile.frontend` | Frontend container (Node build → Nginx serve) |
-| `docker-compose.yml` | Orchestrates both services |
-| `nginx.conf` | Nginx config with SPA routing + API proxy |
-| `.dockerignore` | Excludes unnecessary files from build context |
-| `.env.example` | Template for environment variables |
-| `.github/workflows/ci.yml` | CI pipeline |
-| `requirements.txt` | Python dependencies |
-| `web_app.py` | FastAPI application entry point |
-
----
-
-## Troubleshooting
-
-### Backend won't start
-- Check `docker compose logs backend` for missing API key errors
-- The startup hook validates `GEMINI_API_KEY` and `SERPER_API_KEY` at boot
-
-### Frontend shows blank page
-- Ensure backend health check passes: `curl http://localhost:8000/health`
-- Check Nginx logs: `docker compose logs frontend`
-
-### Pipeline times out (504)
-- Default timeout is 10 minutes (600s, configurable via `PIPELINE_TIMEOUT_SECONDS`)
-- The 16-agent pipeline can take 2-4 minutes for complex claims (or longer under Gemini 429 rate-limit retries)
-- Check backend logs for rate-limiting (429) from Gemini API
-
-### Docker build fails
-- Ensure Docker daemon is running: `docker info`
-- Check `.dockerignore` isn't excluding needed files
-- For Windows: ensure Docker Desktop is fully initialized
+| `PORT` | Render sets | `8000` | Port bound by `uvicorn` on `0.0.0.0` |
+| `VITE_API_URL` | Build-time | `/api` | Frontend API base URL |

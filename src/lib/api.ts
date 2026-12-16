@@ -25,13 +25,68 @@ export interface AnalysisResult {
 
 /**
  * Backend base URL configuration.
- * Defaults to same-origin /api.
+ * Defaults to relative /api (or VITE_API_URL set at build time).
  */
-export const BACKEND_URL = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/+$/, '');
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_BACKEND_URL ||
+  '/api'
+).replace(/\/+$/, '');
+export const BACKEND_URL = API_BASE_URL;
 export const BACKEND_LABEL = 'CRDF Backend';
 
+const ACCESS_CODE_STORAGE_KEY = 'crdf_access_code';
+
+export function getStoredAccessCode(): string {
+  try {
+    return sessionStorage.getItem(ACCESS_CODE_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredAccessCode(code: string): void {
+  try {
+    const trimmed = code.trim();
+    if (trimmed) {
+      sessionStorage.setItem(ACCESS_CODE_STORAGE_KEY, trimmed);
+    } else {
+      sessionStorage.removeItem(ACCESS_CODE_STORAGE_KEY);
+    }
+  } catch {}
+}
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const code = getStoredAccessCode();
+  return code ? { ...extra, 'X-Access-Code': code } : extra;
+}
+
+export async function checkAuthStatus(): Promise<{ accessCodeRequired: boolean }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/auth/status`, { method: 'GET' });
+    if (!res.ok) return { accessCodeRequired: false };
+    const body = await res.json().catch(() => ({}));
+    return { accessCodeRequired: Boolean(body?.access_code_required) };
+  } catch {
+    return { accessCodeRequired: false };
+  }
+}
+
+export async function verifyAccessCode(code: string): Promise<boolean> {
+  const trimmed = code.trim();
+  const res = await fetch(`${API_BASE_URL}/auth/verify`, {
+    method: 'POST',
+    headers: { 'X-Access-Code': trimmed },
+  });
+  if (res.ok) {
+    setStoredAccessCode(trimmed);
+    return true;
+  }
+  return false;
+}
+
 /**
- * Checks backend reachability via /health.
+ * Checks backend reachability via /api/health.
  * Will not throw or crash the UI upon network failure.
  */
 export async function checkBackendHealth(): Promise<boolean> {
@@ -39,7 +94,7 @@ export async function checkBackendHealth(): Promise<boolean> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2500);
 
-    const res = await fetch(`${BACKEND_URL}/health`, {
+    const res = await fetch(`${API_BASE_URL}/health`, {
       method: 'GET',
       signal: controller.signal,
     });
@@ -132,7 +187,7 @@ export async function analyzeClaim(
   }
 
   // --- LIVE BACKEND MODE ---
-  const targetUrl = `${BACKEND_URL}/analyze`;
+  const targetUrl = `${API_BASE_URL}/analyze`;
 
   const getOrCreateSessionId = (): string => {
     try {
@@ -162,6 +217,7 @@ export async function analyzeClaim(
   try {
     const response = await fetch(targetUrl, {
       method: 'POST',
+      headers: authHeaders(),
       body: formData,
       signal: controller.signal,
     });
@@ -303,9 +359,9 @@ export async function generatePdf(claim: string, result: AnalysisResult): Promis
   if (!result.raw) {
     throw new Error('Backend PDF needs a live result. Mock results can use the local PDF export.');
   }
-  const response = await fetch(`${BACKEND_URL}/generate_pdf`, {
+  const response = await fetch(`${API_BASE_URL}/generate_pdf`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ ...result.raw, claim }),
   });
   if (!response.ok) {

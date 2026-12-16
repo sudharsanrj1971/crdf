@@ -9,8 +9,8 @@ COPY index.html ./
 COPY src/ ./src/
 COPY vite.config.ts tsconfig.json ./
 
-ARG VITE_BACKEND_URL=''
-ENV VITE_BACKEND_URL=${VITE_BACKEND_URL}
+ARG VITE_API_URL=/api
+ENV VITE_API_URL=${VITE_API_URL}
 
 RUN npx vite build
 

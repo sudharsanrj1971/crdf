@@ -14,15 +14,18 @@ services:
       - SERPER_API_KEY=${SERPER_API_KEY:-}
       - MODEL=${MODEL:-gemini/gemini-3.5-flash-lite}
       - CREWAI_TRACING_ENABLED=${CREWAI_TRACING_ENABLED:-false}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost,http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost}
       - PIPELINE_TIMEOUT_SECONDS=${PIPELINE_TIMEOUT_SECONDS:-600}
+      - ACCESS_CODE=${ACCESS_CODE:-}
+      - RATE_LIMIT_PER_HOUR=${RATE_LIMIT_PER_HOUR:-5}
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-10}
     ports:
       - '8000:8000'
     networks:
       - crdf-net
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
