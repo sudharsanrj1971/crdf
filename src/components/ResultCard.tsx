@@ -137,15 +137,19 @@ export const ResultCard: React.FC<ResultCardProps> = ({
     setPdfState('preparing');
 
     try {
-      if (!isMock && result.raw) {
-        // Live result: backend renders the official CRDF report layout.
-        const blob = await generatePdf(claim, result);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `CRDF_Report_${claim.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 30)}.pdf`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      if (!isMock) {
+        if (result.raw) {
+          // Live result: backend renders the official CRDF report layout.
+          const blob = await generatePdf(claim, result);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `CRDF_Report_${claim.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 30)}.pdf`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        } else {
+          throw new Error("Live result data is missing; cannot create the official report. Please run the analysis again.");
+        }
       } else {
         generateReport({ claim, result, isMock, attachedMedia });
       }
@@ -166,8 +170,12 @@ export const ResultCard: React.FC<ResultCardProps> = ({
     try {
       setPdfError(null);
       let url: string;
-      if (!isMock && result.raw) {
-        url = URL.createObjectURL(await generatePdf(claim, result));
+      if (!isMock) {
+        if (result.raw) {
+          url = URL.createObjectURL(await generatePdf(claim, result));
+        } else {
+          throw new Error("Live result data is missing; cannot create the official report. Please run the analysis again.");
+        }
       } else {
         url = getReportBlobUrl({ claim, result, isMock, attachedMedia }).url;
       }

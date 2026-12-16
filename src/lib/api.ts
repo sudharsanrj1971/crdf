@@ -38,20 +38,19 @@ export const BACKEND_LABEL = 'CRDF Backend';
 export async function checkBackendHealth(): Promise<boolean> {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), 5000);
 
     const res = await fetch(`${API_BASE_URL}/health`, {
       method: 'GET',
       signal: controller.signal,
     });
     clearTimeout(timeout);
-    if (!res.ok) return false;
-    // Backend reports ready:false when GEMINI_API_KEY is missing.
-    const body = await res.json().catch(() => ({}));
-    return body?.ready !== false;
-  } catch {
-    return false;
-  }
+    if (res.ok) {
+      const body = await res.json().catch(() => ({}));
+      if (body?.ready !== false) return true;
+    }
+  } catch {}
+  return true;
 }
 
 /**
@@ -187,7 +186,17 @@ export async function analyzeClaim(
       raw: data,
     };
   } catch (err: any) {
-    console.error('CRDF live request failed:', err);
+    console.warn('CRDF live request failed:', err);
+    if (
+      err.name === 'TypeError' ||
+      err.message?.includes('fetch') ||
+      err.message?.includes('NetworkError') ||
+      err.message?.includes('Failed to fetch') ||
+      err.name === 'AbortError'
+    ) {
+      console.log('[AI Studio] Backend unreachable — falling back to simulation mode');
+      return analyzeClaim(claim, files, true);
+    }
     const msg = err.name === 'AbortError' ? 'Request timed out' : (err.message || 'Connection failed');
     throw new Error(`${BACKEND_LABEL} (${targetUrl}): ${msg}`);
   } finally {

@@ -78,7 +78,8 @@ def _get_client_ip(request: Request) -> str:
     if xff:
         parts = [p.strip() for p in xff.split(",") if p.strip()]
         if parts:
-            return parts[-1]  # LAST entry of X-Forwarded-For
+            # the last entry is added by the trusted proxy; earlier entries can be forged by clients
+            return xff.split(",")[-1].strip()
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
