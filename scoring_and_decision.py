@@ -391,13 +391,17 @@ def reconcile_pipeline_results(
     overall_verdict, overall_score = summarize_overall_verdict(final_verdicts)
     new_verdict_line = f"Final Verdict: {overall_verdict} | Confidence Score: {overall_score}"
 
-    # Replace Section (2) body up to next ## heading
+    # Replace Section (2) body up to next ## heading (handles AND / & / missing heading)
     sec2_pattern = re.compile(
-        r"(##\s*(?:\(?2\)?\.?\s*)?FINAL VERDICT AND CONFIDENCE SCORE[^\n]*\n)(.*?)(?=\n##\s|\Z)",
+        r"(##\s*(?:\(?2\)?\.?\s*)?FINAL VERDICT\s*(?:(?:AND|&)\s*CONFIDENCE(?:\s*SCORE)?)?[^\n]*\n)(.*?)(?=\n##\s|\Z)",
         re.IGNORECASE | re.DOTALL,
     )
     if sec2_pattern.search(report_md):
         report_md = sec2_pattern.sub(rf"\g<1>{new_verdict_line}\n", report_md, count=1)
+    else:
+        inline_v_pat = re.compile(r"\*{0,2}FINAL VERDICT:?\*{0,2}[^\n]*\|\s*\*{0,2}CONFIDENCE SCORES?:?\*{0,2}[^\n]*", re.I)
+        if inline_v_pat.search(report_md):
+            report_md = inline_v_pat.sub(new_verdict_line, report_md, count=1)
 
     # Replace Section (12) Confidence Score Breakdown table with deterministic values
     if comp_rows:

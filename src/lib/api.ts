@@ -222,20 +222,28 @@ export function extractVerdict(data: AnalyzeResponse): { verdict: string; confid
     return { verdict: 'Requires Clarification', confidence: 0 };
   }
 
+  const fv: any[] = raw?.make_final_decision?.final_verdicts ?? [];
+  if (fv.length) {
+    const classes = Array.from(new Set(fv.map((v) => String(v.classification))));
+    const scored = fv
+      .filter((v) => String(v.classification) !== 'Unverifiable')
+      .map((v) => Number(v.confidence_score))
+      .filter((n) => !Number.isNaN(n));
+    const allScores = fv.map((v) => Number(v.confidence_score)).filter((n) => !Number.isNaN(n));
+    const pool = scored.length ? scored : allScores;
+    const avg = pool.length ? Math.round(pool.reduce((a, b) => a + b, 0) / pool.length) : 0;
+    const verdictLabel =
+      classes.length === 1
+        ? classes[0]
+        : `Mixed (${classes.map((c) => `${fv.filter((v) => String(v.classification) === c).length} ${c}`).join(', ')})`;
+    return { verdict: verdictLabel, confidence: avg };
+  }
+
   const m = report.match(/final verdicts?[^:\n]*:\s*(.+?)\s*\|\s*confidence scores?[^:\n]*:\s*([\d.]+)/i);
   if (m) {
     return { verdict: m[1].replace(/\*+/g, '').trim(), confidence: Math.round(parseFloat(m[2])) };
   }
 
-  const fv: any[] = raw?.make_final_decision?.final_verdicts ?? [];
-  if (fv.length) {
-    const classes = Array.from(new Set(fv.map((v) => String(v.classification))));
-    const scores = fv.map((v) => Number(v.confidence_score)).filter((n) => !Number.isNaN(n));
-    return {
-      verdict: classes.length === 1 ? classes[0] : `Mixed (${classes.join(' / ')})`,
-      confidence: scores.length ? Math.round(Math.min(...scores)) : 0,
-    };
-  }
   return { verdict: 'Undetermined', confidence: 0 };
 }
 
