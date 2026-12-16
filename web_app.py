@@ -65,6 +65,13 @@ allowed_origins = [
     if o.strip() and o.strip() != "*"
 ]
 
+# Local dev default: allow the Vite dev server when no origins are configured.
+if not allowed_origins:
+    allowed_origins = [
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:4173", "http://127.0.0.1:4173",
+    ]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
